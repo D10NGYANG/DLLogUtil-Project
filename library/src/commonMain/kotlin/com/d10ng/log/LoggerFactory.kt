@@ -1,6 +1,9 @@
 package com.d10ng.log
 
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
 
 /**
  * 日志工厂
@@ -10,10 +13,15 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 object LoggerFactory {
 
     // 日志数据流
-    private val _logDataFlow = MutableSharedFlow<LogEntry>(extraBufferCapacity = Int.MAX_VALUE)
+    private val _logDataFlow = MutableSharedFlow<LogEntry>(
+        extraBufferCapacity = 1024,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
     val logDataFlow = _logDataFlow
 
     // Logger列表
+    private val lock = SynchronizedObject()
+    private var globalLevel = LogLevel.NONE
     private val loggers = mutableMapOf<String, Logger>()
 
     // Logger列表变更事件
@@ -32,12 +40,12 @@ object LoggerFactory {
      * @param tag 标签
      * @return Logger
      */
-    fun create(tag: String): Logger {
-        if (loggers.containsKey(tag)) return loggers[tag]!!
-        val logger = Logger(tag)
+    fun create(tag: String): Logger = synchronized(lock) {
+        loggers[tag]?.let { return@synchronized it }
+        val logger = Logger(tag).apply { miniLevel = globalLevel }
         loggers[tag] = logger
         loggersChangeEventFlow.tryEmit(Pair(tag, true))
-        return logger
+        logger
     }
 
     /**
@@ -45,17 +53,18 @@ object LoggerFactory {
      * @param tag 标签
      * @return Logger?
      */
-    fun get(tag: String): Logger? {
-        return loggers[tag]
+    fun get(tag: String): Logger? = synchronized(lock) {
+        loggers[tag]
     }
 
     /**
      * 移除Logger
      * @param tag 标签
      */
-    fun remove(tag: String) {
-        loggers.remove(tag)
-        loggersChangeEventFlow.tryEmit(Pair(tag, false))
+    fun remove(tag: String): Unit = synchronized(lock) {
+        if (loggers.remove(tag) != null) {
+            loggersChangeEventFlow.tryEmit(Pair(tag, false))
+        }
     }
 
     /**
@@ -63,7 +72,7 @@ object LoggerFactory {
      * @param tag 标签
      * @param level 日志等级
      */
-    fun setLogLevel(tag: String, level: LogLevel) {
+    fun setLogLevel(tag: String, level: LogLevel): Unit = synchronized(lock) {
         loggers[tag]?.miniLevel = level
     }
 
@@ -72,23 +81,24 @@ object LoggerFactory {
      * @param tag 标签
      * @return LogLevel
      */
-    fun getLogLevel(tag: String): LogLevel? {
-        return loggers[tag]?.miniLevel
+    fun getLogLevel(tag: String): LogLevel? = synchronized(lock) {
+        loggers[tag]?.miniLevel
     }
 
     /**
      * 获取所有Logger
      * @return Map<String, Logger>
      */
-    fun getAll(): Map<String, Logger> {
-        return loggers
+    fun getAll(): Map<String, Logger> = synchronized(lock) {
+        loggers.toMap()
     }
 
     /**
      * 设置全局日志等级
      * @param level 日志等级
      */
-    fun setGlobalLogLevel(level: LogLevel) {
+    fun setGlobalLogLevel(level: LogLevel): Unit = synchronized(lock) {
+        globalLevel = level
         loggers.values.forEach {
             it.miniLevel = level
         }

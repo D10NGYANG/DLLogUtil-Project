@@ -10,7 +10,7 @@ plugins {
 }
 
 group = "com.github.D10NGYANG"
-version = "0.2.1"
+version = "0.3.0"
 
 kotlin {
     withSourcesJar(publish = true)
@@ -24,12 +24,17 @@ kotlin {
     }
     jvm()
     js {
-        browser()
+        browser {
+            testTask { useKarma { useChromeHeadless() } }
+        }
         nodejs()
         binaries.library()
     }
     wasmJs {
-        browser()
+        nodejs()
+        browser {
+            testTask { useKarma { useChromeHeadless() } }
+        }
         binaries.library()
     }
     wasmWasi {
@@ -45,9 +50,14 @@ kotlin {
     iosX64()
 
     sourceSets {
+        commonTest.dependencies {
+            implementation(kotlin("test"))
+            implementation(libs.kotlinx.coroutines.test)
+        }
         commonMain.dependencies {
             // 协程
-            implementation(libs.kotlinx.coroutines)
+            api(libs.kotlinx.coroutines)
+            implementation(libs.kotlinx.atomicfu)
         }
     }
 }
@@ -65,22 +75,12 @@ android {
     }
 }
 
-val bds100MavenUsername: String by project
-val bds100MavenPassword: String by project
-
-afterEvaluate {
-    publishing {
-        repositories {
-            maven {
-                url = uri("/Users/d10ng/project/kotlin/maven-repo/repository")
-            }
-            maven {
-                credentials {
-                    username = bds100MavenUsername
-                    password = bds100MavenPassword
-                }
-                setUrl("https://nexus.bds100.com/repository/maven-releases/")
-            }
+publishing {
+    repositories {
+        maven {
+            name = "local"
+            url = uri(providers.gradleProperty("localMavenRepository")
+                .getOrElse("/Users/d10ng/project/kotlin/maven-repo/repository"))
         }
     }
 }

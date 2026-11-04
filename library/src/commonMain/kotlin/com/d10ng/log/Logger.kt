@@ -1,5 +1,7 @@
 package com.d10ng.log
 
+import kotlinx.coroutines.flow.MutableStateFlow
+
 /**
  * 日志
  * @Author d10ng
@@ -10,7 +12,10 @@ class Logger internal constructor(
 ) {
 
     // 最小日志等级
-    var miniLevel: LogLevel = LogLevel.NONE
+    private val levelState = MutableStateFlow(LogLevel.NONE)
+    var miniLevel: LogLevel
+        get() = levelState.value
+        set(value) { levelState.value = value }
 
     /**
      * 日志打印

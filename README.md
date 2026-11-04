@@ -3,7 +3,7 @@
 轻量级 Kotlin Multiplatform 日志库，支持在多个平台上统一采集与打印日志，便于开发与调试。
 
 [![Kotlin Multiplatform](https://img.shields.io/badge/Kotlin-Multiplatform-blueviolet?logo=kotlin&logoColor=white)](#)
-[![Version](https://img.shields.io/badge/version-0.2.1-blue)](#) 
+[![Version](https://img.shields.io/badge/version-0.3.0-blue)](#)
 
 ## 支持平台
 
@@ -42,12 +42,16 @@ kotlin {
     sourceSets {
         val commonMain by getting {
             dependencies {
-                implementation("com.github.D10NGYANG:DLLogUtil:0.2.1")
+                implementation("com.github.D10NGYANG:DLLogUtil:0.3.0")
             }
         }
     }
 }
 ```
+
+## 升级到 0.3.0
+
+请阅读[升级说明](docs/upgrade-0.3.0.md)和[更新日志](CHANGELOG.md)。慢消费者的日志缓冲现在最多 1024 条；设置全局等级会影响后续创建的 Logger。
 
 ## 使用说明
 
@@ -62,7 +66,7 @@ val logger = LoggerFactory.create("App")
 // 设置单个标签的最小日志等级（默认 NONE，不会打印到平台）
 LoggerFactory.setLogLevel("App", LogLevel.DEBUG)
 
-// 或设置全局最小日志等级
+// 或设置全局最小日志等级（更新现有 Logger，后续创建的 Logger 也继承该等级）
 LoggerFactory.setGlobalLogLevel(LogLevel.INFO)
 ```
 
@@ -77,7 +81,7 @@ logger.e { "Error message" }
 ```
 
 说明：
-- 当某标签的最小日志等级未设置或为 `NONE` 时，日志不会打印到平台，但如果存在订阅者，日志仍会推送到数据流。
+- 当某标签的有效最小日志等级为 `NONE` 时，日志不会打印到平台，但如果存在订阅者，日志仍会推送到数据流。
 - 实际的平台打印由各平台的 `platformLog(LogEntry)` 实现完成（Android 可打印到 Logcat，JVM/JS 可打印到控制台等）。
 
 ### 订阅日志数据流（跨平台采集）
@@ -104,7 +108,7 @@ val job = scope.launch {
 // 获取指定 Logger
 val l: com.d10ng.log.Logger? = LoggerFactory.get("App")
 
-// 获取所有 Logger
+// 获取所有 Logger 的注册表快照
 val all: Map<String, com.d10ng.log.Logger> = LoggerFactory.getAll()
 
 // 移除 Logger
@@ -117,6 +121,26 @@ val level: com.d10ng.log.LogLevel? = LoggerFactory.getLogLevel("App")
 ## 设计要点
 
 - 统一入口：`LoggerFactory` 创建/管理 Logger，并提供跨平台 `logDataFlow` 供订阅
-- 高性能：`MutableSharedFlow` 使用超大缓冲（extraBufferCapacity = Int.MAX_VALUE），尽量减少背压丢失
+- 有界缓冲：日志流最多缓冲 1024 条；慢订阅者积压时丢弃最旧日志，不阻塞业务线程。不保证日志完整持久化。
+- 并发安全：Logger 注册表操作同步，日志等级跨线程可见；`getAll()` 返回注册表快照，Logger 实例仍为共享对象。
 - 平台适配：通过 `expect fun platformLog(data: LogEntry)` 提供平台端打印实现
 - 易用性：DSL 风格日志方法（`v/d/i/w/e { ... }`）延迟计算消息，只有需要时才构造字符串
+
+## 构建与发布
+
+Gradle 使用 JDK 21，库仍输出 Java 8 字节码。
+
+```shell
+./gradlew :DLLogUtil:jvmTest :DLLogUtil:macosArm64Test
+./gradlew dependencyUpdates
+```
+
+本地验证 Maven 产物可使用：
+
+```shell
+./gradlew :DLLogUtil:publishAllPublicationsToLocalRepository -PlocalMavenRepository=/tmp/dllogutil-maven
+```
+
+用户安装时使用本文顶部的 Maven 仓库地址。
+
+公共数据流依赖通过 `api` 暴露协程，下游可以声明自己的兼容版本；本库不强制或严格锁定协程版本。
